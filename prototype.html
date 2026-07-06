@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>WARDEN — Operations & Inventory Agent</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #12161A;
+    --panel: #1B2126;
+    --panel-raised: #212831;
+    --hairline: #2B333B;
+    --text: #E9ECEE;
+    --text-muted: #8B96A1;
+    --amber: #F5A623;
+    --amber-dim: #7A5716;
+    --green: #4CAF6D;
+    --green-dim: rgba(76,175,109,0.12);
+    --red: #E5484D;
+    --red-dim: rgba(229,72,77,0.12);
+    --blue: #5B9BD5;
+    --blue-dim: rgba(91,155,213,0.12);
+    --radius: 3px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;height:100%;}
+  ::selection{background:var(--amber);color:#12161A;}
+  ::-webkit-scrollbar{width:8px;height:8px;}
+  ::-webkit-scrollbar-thumb{background:#2B333B;border-radius:4px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+
+  .display{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:0.03em;}
+  .mono{font-family:'IBM Plex Mono',monospace;}
+
+  a,button{font-family:inherit;}
+  button{cursor:pointer;}
+
+  .app-shell{display:grid;grid-template-columns:210px 1fr 320px;grid-template-rows:56px 1fr;height:100vh;min-height:600px;}
+
+  /* Topbar */
+  .topbar{grid-column:1/4;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--hairline);background:var(--panel);}
+  .brand{display:flex;align-items:center;gap:10px;}
+  .brand-mark{width:26px;height:26px;border:2px solid var(--amber);border-radius:2px;display:flex;align-items:center;justify-content:center;position:relative;}
+  .brand-mark::after{content:"";width:8px;height:8px;background:var(--amber);border-radius:50%;box-shadow:0 0 8px var(--amber);}
+  .brand-name{font-size:19px;font-weight:600;letter-spacing:0.08em;}
+  .brand-sub{font-size:10px;color:var(--text-muted);letter-spacing:0.12em;margin-top:-2px;}
+  .agent-status{display:flex;align-items:center;gap:16px;}
+  .status-pill{display:flex;align-items:center;gap:8px;background:var(--green-dim);border:1px solid rgba(76,175,109,0.35);color:var(--green);padding:6px 12px;border-radius:20px;font-size:12px;font-weight:600;letter-spacing:0.04em;}
+  .status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.8s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.35;}}
+  .clock{font-size:12px;color:var(--text-muted);}
+
+  /* Sidebar */
+  .sidebar{border-right:1px solid var(--hairline);background:var(--panel);padding:18px 0;display:flex;flex-direction:column;}
+  .nav-group-label{font-size:10px;color:var(--text-muted);letter-spacing:0.14em;padding:0 20px;margin:14px 0 8px;}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:10px 20px;font-size:13px;color:var(--text-muted);border-left:3px solid transparent;cursor:pointer;transition:background 0.15s;}
+  .nav-item:hover{background:var(--panel-raised);color:var(--text);}
+  .nav-item.active{color:var(--text);border-left-color:var(--amber);background:var(--panel-raised);font-weight:600;}
+  .nav-icon{width:16px;text-align:center;font-size:14px;}
+  .sidebar-footer{margin-top:auto;padding:14px 20px;border-top:1px solid var(--hairline);font-size:11px;color:var(--text-muted);}
+
+  /* Main */
+  .main{overflow-y:auto;padding:22px 26px;}
+  .view{display:none;}
+  .view.active{display:block;}
+  .view-header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;}
+  .view-title{font-size:24px;font-weight:600;}
+  .view-desc{font-size:12.5px;color:var(--text-muted);margin-top:2px;}
+
+  .kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;}
+  .kpi-card{background:var(--panel);border:1px solid var(--hairline);border-radius:var(--radius);padding:14px 16px;}
+  .kpi-label{font-size:10.5px;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;}
+  .kpi-value{font-size:26px;font-weight:600;margin-top:6px;font-family:'IBM Plex Mono',monospace;}
+  .kpi-delta{font-size:11px;margin-top:4px;}
+  .kpi-delta.up{color:var(--green);}
+  .kpi-delta.down{color:var(--red);}
+
+  .panel{background:var(--panel);border:1px solid var(--hairline);border-radius:var(--radius);margin-bottom:18px;}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--hairline);}
+  .panel-title{font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);}
+  .panel-body{padding:16px;}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  th{text-align:left;font-size:10.5px;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);padding:8px 10px;border-bottom:1px solid var(--hairline);font-weight:600;}
+  td{padding:9px 10px;border-bottom:1px solid #22282E;font-family:'IBM Plex Mono',monospace;font-size:12px;}
+  tr:last-child td{border-bottom:none;}
+  tr:hover td{background:#1F262C;}
+
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:10.5px;font-weight:600;letter-spacing:0.03em;font-family:'Inter',sans-serif;}
+  .badge-ok{background:var(--green-dim);color:var(--green);}
+  .badge-low{background:var(--amber-dim);color:var(--amber);}
+  .badge-out{background:var(--red-dim);color:var(--red);}
+  .badge-info{background:var(--blue-dim);color:var(--blue);}
+
+  .bar-track{width:70px;height:5px;background:#2B333B;border-radius:3px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px;}
+  .bar-fill{height:100%;border-radius:3px;}
+
+  select,input[type=text]{background:var(--panel-raised);border:1px solid var(--hairline);color:var(--text);padding:7px 10px;border-radius:var(--radius);font-size:12.5px;}
+  .toolbar{display:flex;gap:10px;margin-bottom:14px;align-items:center;}
+
+  .btn{background:var(--panel-raised);border:1px solid var(--hairline);color:var(--text);padding:7px 12px;border-radius:var(--radius);font-size:12px;font-weight:600;letter-spacing:0.02em;}
+  .btn:hover{border-color:var(--text-muted);}
+  .btn-amber{background:var(--amber);color:#191305;border:1px solid var(--amber);}
+  .btn-amber:hover{filter:brightness(1.08);}
+  .btn-ghost{background:transparent;border:1px solid var(--hairline);}
+  .btn-sm{padding:5px 9px;font-size:11px;}
+
+  /* Recommendation cards */
+  .rec-card{border:1px solid var(--hairline);border-left:3px solid var(--amber);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px;background:var(--panel-raised);}
+  .rec-top{display:flex;justify-content:space-between;align-items:flex-start;}
+  .rec-sku{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;}
+  .rec-reason{font-size:12px;color:var(--text-muted);margin-top:4px;line-height:1.5;}
+  .rec-meta{display:flex;gap:14px;margin-top:8px;font-size:11px;color:var(--text-muted);}
+  .rec-actions{display:flex;gap:8px;margin-top:10px;}
+  .confidence{font-family:'IBM Plex Mono',monospace;color:var(--amber);}
+
+  /* Agent console (right rail, signature element) */
+  .console{border-left:1px solid var(--hairline);background:#0F1317;display:flex;flex-direction:column;}
+  .console-head{padding:12px 16px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;}
+  .console-title{font-size:11px;letter-spacing:0.1em;color:var(--text-muted);text-transform:uppercase;}
+  .console-log{flex:1;overflow-y:auto;padding:10px 14px;font-family:'IBM Plex Mono',monospace;font-size:11px;line-height:1.7;}
+  .log-line{margin-bottom:9px;opacity:0;animation:fadein 0.4s forwards;}
+  @keyframes fadein{to{opacity:1;}}
+  .log-ts{color:var(--text-muted);}
+  .log-tag{color:var(--amber);font-weight:600;}
+  .log-tag.green{color:var(--green);}
+  .log-tag.red{color:var(--red);}
+  .log-tag.blue{color:var(--blue);}
+  .console-foot{padding:10px 14px;border-top:1px solid var(--hairline);font-size:10.5px;color:var(--text-muted);}
+
+  .empty-state{text-align:center;padding:40px 20px;color:var(--text-muted);font-size:13px;}
+
+  .grid-2{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;}
+  @media (max-width:1300px){.grid-2{grid-template-columns:1fr;}}
+
+  .asset-card{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid #22282E;}
+  .asset-card:last-child{border-bottom:none;}
+  .asset-name{font-size:13px;font-weight:600;}
+  .asset-sub{font-size:11px;color:var(--text-muted);margin-top:2px;}
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div>
+        <div class="brand-name display">WARDEN</div>
+        <div class="brand-sub">OPERATIONS &amp; INVENTORY AGENT</div>
+      </div>
+    </div>
+    <div class="agent-status">
+      <div class="clock mono" id="clock">--:--:--</div>
+      <div class="status-pill"><span class="status-dot"></span> AGENT ACTIVE — MONITORING 4 SITES</div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="nav-group-label">PLATFORM</div>
+    <div class="nav-item active" data-view="dashboard"><span class="nav-icon">◧</span> Operations</div>
+    <div class="nav-item" data-view="inventory"><span class="nav-icon">▤</span> Inventory</div>
+    <div class="nav-item" data-view="procurement"><span class="nav-icon">⇄</span> Procurement Agent</div>
+    <div class="nav-item" data-view="assets"><span class="nav-icon">⚙</span> Assets &amp; Equipment</div>
+    <div class="nav-item" data-view="erp"><span class="nav-icon">▦</span> ERP Core</div>
+    <div class="nav-group-label">SITES</div>
+    <div class="nav-item" style="color:var(--text-muted);font-size:12px;">Hyderabad DC — Online</div>
+    <div class="nav-item" style="color:var(--text-muted);font-size:12px;">Bengaluru WH-2 — Online</div>
+    <div class="nav-item" style="color:var(--text-muted);font-size:12px;">Pune Plant — Online</div>
+    <div class="nav-item" style="color:var(--text-muted);font-size:12px;">Retail Cluster (12) — Online</div>
+    <div class="sidebar-footer">Prototype build · v0.4<br>Demo data, not live systems</div>
+  </div>
+
+  <!-- MAIN CONTENT (views injected below) -->
+  <div class="main" id="main"></div>
+
+  <!-- AGENT CONSOLE -->
+  <div class="console">
+    <div class="console-head">
+      <div class="console-title">Agent Console</div>
+      <button class="btn btn-ghost btn-sm" id="clearLog">Clear</button>
+    </div>
+    <div class="console-log" id="log"></div>
+    <div class="console-foot">Live reasoning trail — every stock, demand and maintenance decision Warden makes is logged here.</div>
+  </div>
+
+</div>
+
+<script>
+// ---------------------------------------------------------
+// WARDEN — demo data model
+// All numbers are simulated for the prototype, not live data.
+// ---------------------------------------------------------
+
+const LOCATIONS = [
+  { id: "HYD-DC",  name: "Hyderabad DC",       type: "Distribution Center" },
+  { id: "BLR-WH2", name: "Bengaluru WH-2",     type: "Warehouse" },
+  { id: "PUN-PLT", name: "Pune Plant",         type: "Manufacturing" },
+  { id: "RTL-CLU", name: "Retail Cluster (12)",type: "Retail Network" },
+];
+
+// currentStock, reorderPoint, dailySales are per-unit demo figures
+const SKUS = [
+  { sku:"SKU-2291", name:"Paracetamol 500mg (strip)", category:"Pharmacy",  location:"HYD-DC",  stock:1240, reorderPt:900,  leadTime:6,  dailySales:210, trend:0.18, unitCost:2.1,  expiry:"2026-11-02" },
+  { sku:"SKU-3110", name:"Surgical Gloves (box/100)",  category:"Pharmacy",  location:"HYD-DC",  stock:80,   reorderPt:300,  leadTime:9,  dailySales:48,  trend:0.31, unitCost:145,  expiry:"2027-03-15" },
+  { sku:"SKU-4482", name:"M8 Hex Bolt (pack/50)",      category:"Manufacturing", location:"PUN-PLT", stock:60,  reorderPt:500,  leadTime:12, dailySales:95,  trend:0.05, unitCost:38,   expiry:null },
+  { sku:"SKU-4483", name:"Industrial Bearing 6202",    category:"Manufacturing", location:"PUN-PLT", stock:410, reorderPt:250,  leadTime:15, dailySales:22,  trend:-0.10,unitCost:210,  expiry:null },
+  { sku:"SKU-5510", name:"Basmati Rice 25kg",          category:"Retail",    location:"RTL-CLU", stock:1900, reorderPt:1200, leadTime:4,  dailySales:340, trend:0.02, unitCost:1120, expiry:"2026-09-01" },
+  { sku:"SKU-5522", name:"Cooking Oil 5L Can",         category:"Retail",    location:"RTL-CLU", stock:210,  reorderPt:600,  leadTime:5,  dailySales:180, trend:0.24, unitCost:640,  expiry:"2026-08-20" },
+  { sku:"SKU-6031", name:"Fertilizer NPK 50kg",        category:"Agriculture", location:"BLR-WH2", stock:340, reorderPt:400,  leadTime:10, dailySales:60,  trend:0.40, unitCost:980,  expiry:"2026-12-31" },
+  { sku:"SKU-6045", name:"Seed Packet — Hybrid Maize", category:"Agriculture", location:"BLR-WH2", stock:0,   reorderPt:200,  leadTime:14, dailySales:35,  trend:0.55, unitCost:410,  expiry:"2026-07-25" },
+  { sku:"SKU-7010", name:"Insulin Vial (cold chain)",  category:"Pharmacy",  location:"HYD-DC",  stock:150,  reorderPt:200,  leadTime:7,  dailySales:26,  trend:0.12, unitCost:340,  expiry:"2026-07-30" },
+  { sku:"SKU-8801", name:"Disposable Trays (pack/200)",category:"Restaurant",location:"RTL-CLU", stock:640,  reorderPt:500,  leadTime:5,  dailySales:70,  trend:-0.05,unitCost:18,   expiry:null },
+];
+
+// Equipment / asset register
+const ASSETS = [
+  { id:"EQ-101", name:"Forklift — Toyota 8FBE20",     location:"HYD-DC",  status:"operational",  utilization:78, nextService:"2026-07-18", lastService:"2026-04-18", hoursRun:1120 },
+  { id:"EQ-102", name:"Cold Storage Unit A",          location:"HYD-DC",  status:"maintenance-due", utilization:91, nextService:"2026-07-08", lastService:"2026-01-08", hoursRun:4310 },
+  { id:"EQ-203", name:"Conveyor Line 2",              location:"PUN-PLT", status:"operational",  utilization:64, nextService:"2026-08-02", lastService:"2026-05-02", hoursRun:2020 },
+  { id:"EQ-204", name:"CNC Mill — Haas VF-2",         location:"PUN-PLT", status:"down",          utilization:0,  nextService:"2026-07-07", lastService:"2026-06-07", hoursRun:5890 },
+  { id:"EQ-311", name:"Delivery Van — Tata Ace (x4)", location:"RTL-CLU", status:"operational",  utilization:83, nextService:"2026-07-25", lastService:"2026-04-25", hoursRun:3110 },
+  { id:"EQ-312", name:"Walk-in Chiller B",            location:"BLR-WH2", status:"maintenance-due", utilization:70, nextService:"2026-07-10", lastService:"2026-01-10", hoursRun:3980 },
+];
+
+// Rack-style location codes used purely for console flavor text
+const RACK_CODES = ["A-12-03","B-04-11","C-09-02","D-01-07","A-06-14","B-11-05","C-03-09"];
+
+
+// ---------------------------------------------------------
+// WARDEN — view rendering
+// ---------------------------------------------------------
+
+function locName(id){ return (LOCATIONS.find(l=>l.id===id)||{}).name || id; }
+
+function stockStatus(s){
+  const cover = s.stock / s.dailySales;
+  if (s.stock <= 0) return "out";
+  if (s.stock < s.reorderPt) return "low";
+  return "ok";
+}
+
+function stockBadge(s){
+  const st = stockStatus(s);
+  if (st==="out") return '<span class="badge badge-out">OUT OF STOCK</span>';
+  if (st==="low") return '<span class="badge badge-low">LOW STOCK</span>';
+  return '<span class="badge badge-ok">HEALTHY</span>';
+}
+
+function coverBar(s){
+  const cover = s.stock / s.dailySales;
+  const pct = Math.max(4, Math.min(100, (cover/s.leadTime/1.5)*100));
+  const color = cover < s.leadTime ? "var(--red)" : (cover < s.leadTime*1.6 ? "var(--amber)" : "var(--green)");
+  return `<span class="bar-track"><span class="bar-fill" style="width:${pct}%;background:${color}"></span></span>`;
+}
+
+// ---------- Recommendation engine ----------
+function computeRecommendations(){
+  return SKUS.map(s=>{
+    const projectedDailyDemand = s.dailySales * (1 + s.trend);
+    const demandOverLead = projectedDailyDemand * s.leadTime;
+    const safetyStock = projectedDailyDemand * 3; // 3-day buffer
+    const targetLevel = demandOverLead + safetyStock;
+    const gap = Math.round(targetLevel - s.stock);
+    const daysCover = s.stock / s.dailySales;
+    const urgent = s.stock <= 0 || daysCover < s.leadTime;
+    let confidence = 68 + Math.round(Math.abs(s.trend)*60) + (urgent?10:0);
+    confidence = Math.max(60, Math.min(97, confidence));
+    return { sku:s, gap, urgent, daysCover, confidence, targetLevel: Math.round(targetLevel) };
+  }).filter(r=>r.gap > 0).sort((a,b)=> (b.urgent - a.urgent) || (b.confidence - a.confidence));
+}
+
+// Deterministic fallback used if the AI call fails or hasn't returned yet.
+// Same template as before — kept only as a safety net, not the primary path.
+function fallbackReasonText(r){
+  const s = r.sku;
+  const dir = s.trend >= 0 ? "up" : "down";
+  const pct = Math.abs(Math.round(s.trend*100));
+  return `Sales velocity ${dir} ${pct}% vs. baseline at ${locName(s.location)}. Cover drops to ${r.daysCover.toFixed(1)} days against a ${s.leadTime}-day supplier lead time. Recommending replenishment to ${r.targetLevel} units.`;
+}
+
+// ---------- Real AI call ----------
+// This is the actual model call: Warden sends the computed numbers to Claude
+// and asks it to explain the recommendation in plain language. The model
+// never invents the numbers — it only narrates figures already calculated
+// in computeRecommendations(). Results are cached per SKU per session so we
+// don't re-call the API every time the Procurement view re-renders.
+const reasonCache = new Map();
+
+async function generateReasonText(r){
+  const s = r.sku;
+  if (reasonCache.has(s.sku)) return reasonCache.get(s.sku);
+
+  const dir = s.trend >= 0 ? "rising" : "falling";
+  const pct = Math.abs(Math.round(s.trend*100));
+
+  const payload = {
+    sku: s.sku,
+    item: s.name,
+    site: locName(s.location),
+    on_hand: s.stock,
+    reorder_point: s.reorderPt,
+    lead_time_days: s.leadTime,
+    days_of_cover_remaining: Number(r.daysCover.toFixed(1)),
+    demand_trend: `${dir} ${pct}%`,
+    suggested_order_qty: r.gap,
+    target_stock_level: r.targetLevel,
+    urgent: r.urgent,
+  };
+
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        system: "You are Warden, an operations agent explaining an inventory reorder recommendation to a warehouse manager. Write exactly 1-2 concise sentences, plain business language, no bullet points, no greeting. Use ONLY the numbers provided in the user's JSON — never invent additional figures.",
+        messages: [
+          { role: "user", content: `Explain this reorder recommendation:\n${JSON.stringify(payload, null, 2)}` }
+        ],
+      })
+    });
+
+    if (!response.ok) throw new Error("API returned " + response.status);
+    const data = await response.json();
+    const text = data.content
+      .map(block => block.type === "text" ? block.text : "")
+      .join("")
+      .trim();
+
+    const finalText = text || fallbackReasonText(r);
+    reasonCache.set(s.sku, finalText);
+    return finalText;
+  } catch (err) {
+    console.error("Warden: reasoning call failed, using fallback text.", err);
+    const fallback = fallbackReasonText(r);
+    reasonCache.set(s.sku, fallback); // cache fallback too, avoid hammering a failing endpoint
+    return fallback;
+  }
+}
+
+// ---------- KPI helpers ----------
+function kpis(){
+  const recs = computeRecommendations();
+  const urgentCount = recs.filter(r=>r.urgent).length;
+  const invValue = SKUS.reduce((sum,s)=> sum + s.stock*s.unitCost, 0);
+  const assetsDown = ASSETS.filter(a=>a.status==="down").length;
+  const assetsDue = ASSETS.filter(a=>a.status==="maintenance-due").length;
+  const uptime = Math.round(100*ASSETS.filter(a=>a.status==="operational").length/ASSETS.length);
+  return { urgentCount, invValue, assetsDown, assetsDue, uptime, recCount: recs.length };
+}
+
+function fmtINR(n){
+  return "₹" + Math.round(n).toLocaleString("en-IN");
+}
+
+// ---------- DASHBOARD VIEW ----------
+function renderDashboard(){
+  const k = kpis();
+  return `
+  <div class="view-header">
+    <div>
+      <div class="view-title">Operations Overview</div>
+      <div class="view-desc">Unified read across inventory, procurement and equipment for 4 connected sites.</div>
+    </div>
+    <button class="btn btn-amber" onclick="switchView('procurement')">Review Agent Recommendations →</button>
+  </div>
+
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">Inventory Value on Hand</div>
+      <div class="kpi-value">${fmtINR(k.invValue)}</div>
+      <div class="kpi-delta up">Across ${LOCATIONS.length} sites</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Open Agent Recommendations</div>
+      <div class="kpi-value">${k.recCount}</div>
+      <div class="kpi-delta ${k.urgentCount>0?'down':'up'}">${k.urgentCount} flagged urgent</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Equipment Uptime</div>
+      <div class="kpi-value">${k.uptime}%</div>
+      <div class="kpi-delta ${k.assetsDown>0?'down':'up'}">${k.assetsDown} unit(s) down</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Maintenance Due (7d)</div>
+      <div class="kpi-value">${k.assetsDue}</div>
+      <div class="kpi-delta down">Needs scheduling</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Stock Risk by Site</div></div>
+      <div class="panel-body">
+        <table>
+          <thead><tr><th>Site</th><th>SKUs Tracked</th><th>Low / Out</th><th>Cover</th></tr></thead>
+          <tbody>
+            ${LOCATIONS.map(loc=>{
+              const items = SKUS.filter(s=>s.location===loc.id);
+              const risk = items.filter(s=>stockStatus(s)!=="ok").length;
+              return `<tr>
+                <td style="font-family:'Inter',sans-serif;font-weight:600;">${loc.name}</td>
+                <td>${items.length}</td>
+                <td>${risk>0?`<span class="badge badge-low">${risk} at risk</span>`:'<span class="badge badge-ok">clear</span>'}</td>
+                <td>${items.length? coverBar(items[0]) : '—'}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Equipment Status</div></div>
+      <div class="panel-body" style="padding:0;">
+        ${ASSETS.map(a=>`
+          <div class="asset-card">
+            <div>
+              <div class="asset-name">${a.name}</div>
+              <div class="asset-sub">${locName(a.location)} · Next service ${a.nextService}</div>
+            </div>
+            ${a.status==="operational"?'<span class="badge badge-ok">RUNNING</span>':
+              a.status==="maintenance-due"?'<span class="badge badge-low">SERVICE DUE</span>':
+              '<span class="badge badge-out">DOWN</span>'}
+          </div>`).join("")}
+      </div>
+    </div>
+  </div>
+  `;
+}
+
+// ---------- INVENTORY VIEW ----------
+function renderInventory(){
+  const locOptions = LOCATIONS.map(l=>`<option value="${l.id}">${l.name}</option>`).join("");
+  return `
+  <div class="view-header">
+    <div>
+      <div class="view-title">Inventory — All Sites</div>
+      <div class="view-desc">Real-time stock levels across warehouses, plants and retail locations.</div>
+    </div>
+  </div>
+  <div class="toolbar">
+    <input type="text" id="invSearch" placeholder="Search SKU or item name…" style="width:240px;" oninput="renderInventoryTable()">
+    <select id="invLocFilter" onchange="renderInventoryTable()">
+      <option value="all">All sites</option>
+      ${locOptions}
+    </select>
+    <select id="invStatusFilter" onchange="renderInventoryTable()">
+      <option value="all">All statuses</option>
+      <option value="ok">Healthy</option>
+      <option value="low">Low stock</option>
+      <option value="out">Out of stock</option>
+    </select>
+  </div>
+  <div class="panel">
+    <div class="panel-body" style="padding:0;">
+      <table>
+        <thead><tr>
+          <th>SKU</th><th>Item</th><th>Site</th><th>On Hand</th><th>Reorder Pt.</th><th>Cover</th><th>Status</th><th>Expiry</th>
+        </tr></thead>
+        <tbody id="invTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+  `;
+}
+
+function renderInventoryTable(){
+  const body = document.getElementById("invTableBody");
+  if(!body) return;
+  const q = (document.getElementById("invSearch").value||"").toLowerCase();
+  const loc = document.getElementById("invLocFilter").value;
+  const status = document.getElementById("invStatusFilter").value;
+  const rows = SKUS.filter(s=>{
+    if (loc!=="all" && s.location!==loc) return false;
+    if (status!=="all" && stockStatus(s)!==status) return false;
+    if (q && !(s.sku.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  if(rows.length===0){
+    body.innerHTML = `<tr><td colspan="8"><div class="empty-state">No items match these filters.</div></td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map(s=>{
+    const expSoon = s.expiry && (new Date(s.expiry) - new Date("2026-07-06")) / 86400000 < 45;
+    return `<tr>
+      <td>${s.sku}</td>
+      <td style="font-family:'Inter',sans-serif;">${s.name}</td>
+      <td style="font-family:'Inter',sans-serif;color:var(--text-muted);">${locName(s.location)}</td>
+      <td>${s.stock.toLocaleString()}</td>
+      <td>${s.reorderPt.toLocaleString()}</td>
+      <td>${coverBar(s)}${(s.stock/s.dailySales).toFixed(1)}d</td>
+      <td>${stockBadge(s)}</td>
+      <td>${s.expiry ? `<span style="${expSoon?'color:var(--amber);':''}">${s.expiry}</span>` : '—'}</td>
+    </tr>`;
+  }).join("");
+}
+
+// ---------- PROCUREMENT VIEW ----------
+function renderProcurement(){
+  const recs = computeRecommendations();
+  return `
+  <div class="view-header">
+    <div>
+      <div class="view-title">Procurement Agent</div>
+      <div class="view-desc">Warden forecasts demand per SKU and drafts purchase recommendations before a stock-out happens.</div>
+    </div>
+    <button class="btn btn-amber" onclick="runAgentSweep()">Run Forecast Sweep</button>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Open Recommendations (${recs.length})</div>
+      <button class="btn btn-ghost btn-sm" onclick="acceptAllRecommendations()">Accept All</button>
+    </div>
+    <div class="panel-body" id="recList">
+      ${recs.length? recs.map(r=>recCardHTML(r)).join("") : '<div class="empty-state">No open recommendations. Warden will flag items as demand shifts.</div>'}
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Recent Purchase Orders</div></div>
+    <div class="panel-body" style="padding:0;">
+      <table>
+        <thead><tr><th>PO #</th><th>SKU</th><th>Qty</th><th>Site</th><th>Status</th></tr></thead>
+        <tbody id="poTableBody">
+          <tr><td colspan="5"><div class="empty-state">No purchase orders issued yet in this session.</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  `;
+}
+
+// Called after the procurement view is in the DOM. Fires one API call per
+// SKU that isn't already cached, and patches the text in without a full
+// re-render (so cards already showing real text don't flicker).
+function fillReasonTexts(recs){
+  recs.forEach(r=>{
+    if (reasonCache.has(r.sku.sku)) return; // already resolved, nothing to do
+    generateReasonText(r).then(text=>{
+      const el = document.getElementById("reason-" + r.sku.sku);
+      if (el) el.textContent = text;
+    });
+  });
+}
+
+function recCardHTML(r){
+  const s = r.sku;
+  return `
+  <div class="rec-card" id="rec-${s.sku}">
+    <div class="rec-top">
+      <div>
+        <span class="rec-sku">${s.sku}</span> — ${s.name}
+        ${r.urgent?'<span class="badge badge-out" style="margin-left:8px;">URGENT</span>':'<span class="badge badge-low" style="margin-left:8px;">PLAN AHEAD</span>'}
+      </div>
+      <div class="confidence">${r.confidence}% confidence</div>
+    </div>
+    <div class="rec-reason" id="reason-${s.sku}">${reasonCache.has(s.sku) ? reasonCache.get(s.sku) : "Warden is drafting the explanation…"}</div>
+    <div class="rec-meta">
+      <span>Site: ${locName(s.location)}</span>
+      <span>On hand: ${s.stock}</span>
+      <span>Suggested order: <strong style="color:var(--text);">${r.gap} units</strong></span>
+      <span>Est. cost: ${fmtINR(r.gap*s.unitCost)}</span>
+    </div>
+    <div class="rec-actions">
+      <button class="btn btn-amber btn-sm" onclick="acceptRecommendation('${s.sku}', ${r.gap})">Accept &amp; Create PO</button>
+      <button class="btn btn-ghost btn-sm" onclick="dismissRecommendation('${s.sku}')">Dismiss</button>
+    </div>
+  </div>`;
+}
+
+// ---------- ASSETS VIEW ----------
+function renderAssets(){
+  return `
+  <div class="view-header">
+    <div>
+      <div class="view-title">Assets &amp; Equipment</div>
+      <div class="view-desc">Lifecycle, utilization and maintenance tracking across every site.</div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-body" style="padding:0;">
+      <table>
+        <thead><tr>
+          <th>Asset</th><th>Site</th><th>Status</th><th>Utilization</th><th>Hours Run</th><th>Last Service</th><th>Next Service</th>
+        </tr></thead>
+        <tbody>
+          ${ASSETS.map(a=>{
+            const badge = a.status==="operational"?'<span class="badge badge-ok">RUNNING</span>':
+              a.status==="maintenance-due"?'<span class="badge badge-low">SERVICE DUE</span>':
+              '<span class="badge badge-out">DOWN</span>';
+            const dueSoon = (new Date(a.nextService) - new Date("2026-07-06"))/86400000 <= 7;
+            return `<tr>
+              <td style="font-family:'Inter',sans-serif;font-weight:600;">${a.name}</td>
+              <td style="font-family:'Inter',sans-serif;color:var(--text-muted);">${locName(a.location)}</td>
+              <td>${badge}</td>
+              <td><span class="bar-track"><span class="bar-fill" style="width:${a.utilization}%;background:${a.utilization>85?'var(--red)':'var(--blue)'}"></span></span>${a.utilization}%</td>
+              <td>${a.hoursRun.toLocaleString()} hrs</td>
+              <td>${a.lastService}</td>
+              <td style="${dueSoon?'color:var(--amber);':''}">${a.nextService}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Agent Notes</div></div>
+    <div class="panel-body">
+      <div class="rec-reason" style="margin-bottom:10px;">CNC Mill EQ-204 at Pune Plant is down with a service window today. Warden has queued a maintenance ticket and rerouted line output to Conveyor Line 2 utilization forecasts.</div>
+      <div class="rec-reason">Cold Storage Unit A and Walk-in Chiller B are both running above 85% utilization ahead of their service dates — Warden recommends prioritizing these two on the technician schedule this week.</div>
+    </div>
+  </div>
+  `;
+}
+
+// ---------- ERP CORE VIEW ----------
+function renderERP(){
+  const invValue = SKUS.reduce((sum,s)=> sum + s.stock*s.unitCost, 0);
+  const poValue = 0;
+  return `
+  <div class="view-header">
+    <div>
+      <div class="view-title">ERP Core</div>
+      <div class="view-desc">Inventory, procurement, assets and finance share one ledger — no re-keying between modules.</div>
+    </div>
+  </div>
+  <div class="kpi-row">
+    <div class="kpi-card"><div class="kpi-label">Inventory Asset Value</div><div class="kpi-value">${fmtINR(invValue)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Open PO Commitments</div><div class="kpi-value" id="erpPoValue">${fmtINR(poValue)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Active Sites</div><div class="kpi-value">${LOCATIONS.length}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Tracked SKUs</div><div class="kpi-value">${SKUS.length}</div></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Connected Modules</div></div>
+    <div class="panel-body">
+      <table>
+        <thead><tr><th>Module</th><th>Feeds Into</th><th>Sync</th></tr></thead>
+        <tbody>
+          <tr><td style="font-family:'Inter',sans-serif;">Inventory</td><td style="font-family:'Inter',sans-serif;color:var(--text-muted);">Procurement, Finance, Retail POS</td><td><span class="badge badge-ok">LIVE</span></td></tr>
+          <tr><td style="font-family:'Inter',sans-serif;">Procurement</td><td style="font-family:'Inter',sans-serif;color:var(--text-muted);">Finance (AP), Inventory</td><td><span class="badge badge-ok">LIVE</span></td></tr>
+          <tr><td style="font-family:'Inter',sans-serif;">Assets</td><td style="font-family:'Inter',sans-serif;color:var(--text-muted);">Maintenance, Finance (depreciation)</td><td><span class="badge badge-ok">LIVE</span></td></tr>
+          <tr><td style="font-family:'Inter',sans-serif;">HR &amp; Staffing</td><td style="font-family:'Inter',sans-serif;color:var(--text-muted);">Payroll, Shift Planning</td><td><span class="badge badge-info">SAMPLE</span></td></tr>
+          <tr><td style="font-family:'Inter',sans-serif;">Finance</td><td style="font-family:'Inter',sans-serif;color:var(--text-muted);">Billing, Reporting</td><td><span class="badge badge-info">SAMPLE</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  `;
+}
+
+// ---------- View switching ----------
+const VIEW_RENDERERS = {
+  dashboard: renderDashboard,
+  inventory: renderInventory,
+  procurement: renderProcurement,
+  assets: renderAssets,
+  erp: renderERP,
+};
+
+function switchView(name){
+  document.querySelectorAll(".nav-item[data-view]").forEach(el=>{
+    el.classList.toggle("active", el.dataset.view===name);
+  });
+  const main = document.getElementById("main");
+  main.innerHTML = VIEW_RENDERERS[name]();
+  if(name==="inventory") renderInventoryTable();
+}
+
+
+// ---------------------------------------------------------
+// WARDEN — agent behaviour: console ticker, nav, PO actions
+// ---------------------------------------------------------
+
+let dismissed = new Set();
+let poCounter = 1000;
+let poList = [];
+
+function pad(n){ return n<10 ? "0"+n : ""+n; }
+
+function updateClock(){
+  const el = document.getElementById("clock");
+  if(!el) return;
+  const now = new Date();
+  el.textContent = pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
+}
+
+function addLog(tag, tagClass, text){
+  const log = document.getElementById("log");
+  if(!log) return;
+  const now = new Date();
+  const ts = pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
+  const line = document.createElement("div");
+  line.className = "log-line";
+  line.innerHTML = `<span class="log-ts">${ts}</span> <span class="log-tag ${tagClass}">${tag}</span> ${text}`;
+  log.prepend(line);
+  while(log.children.length > 60){ log.removeChild(log.lastChild); }
+}
+
+function randRack(){ return RACK_CODES[Math.floor(Math.random()*RACK_CODES.length)]; }
+function randSku(){ return SKUS[Math.floor(Math.random()*SKUS.length)]; }
+
+const AMBIENT_MESSAGES = [
+  (s)=>`Scan complete on rack ${randRack()} — ${s.sku} counts reconciled, variance 0.`,
+  (s)=>`Sales feed ingested from ${locName(s.location)} — no anomalies detected.`,
+  (s)=>`Cross-checking ${s.sku} against supplier lead time. No action needed.`,
+  (s)=>`Cycle count scheduled for ${locName(s.location)} tonight, bin ${randRack()}.`,
+  (s)=>`Demand model refreshed for ${s.category} category. Confidence stable.`,
+];
+
+function ambientTick(){
+  const s = randSku();
+  const msg = AMBIENT_MESSAGES[Math.floor(Math.random()*AMBIENT_MESSAGES.length)](s);
+  addLog("MONITOR", "blue", msg);
+}
+
+function runAgentSweep(){
+  addLog("SWEEP", "amber", "Running full forecast sweep across all sites…");
+  const recs = computeRecommendations();
+  setTimeout(()=>{
+    addLog("SWEEP", "green", `Sweep complete. ${recs.length} SKUs need replenishment, ${recs.filter(r=>r.urgent).length} flagged urgent.`);
+    recs.filter(r=>r.urgent).forEach(r=>{
+      addLog("ALERT", "red", `${r.sku.sku} at ${locName(r.sku.location)} — cover falls below lead time. Recommending ${r.gap} units.`);
+    });
+    if(document.querySelector('.nav-item.active').dataset.view==="procurement"){
+      switchView("procurement");
+    }
+  }, 500);
+}
+
+function acceptRecommendation(sku, qty){
+  const s = SKUS.find(x=>x.sku===sku);
+  if(!s) return;
+  poCounter++;
+  const po = { id:"PO-"+poCounter, sku:s.sku, name:s.name, qty, location:s.location, status:"Ordered" };
+  poList.unshift(po);
+  s.stock += qty; // simulate incoming stock committed against on-hand projection
+  dismissed.add(sku);
+  addLog("PO", "green", `${po.id} created — ${qty} units of ${s.sku} for ${locName(s.location)}. Sent to supplier queue.`);
+  switchView("procurement");
+}
+
+function dismissRecommendation(sku){
+  dismissed.add(sku);
+  addLog("DISMISS", "amber", `Recommendation for ${sku} dismissed by operator. Warden will re-evaluate on next sweep.`);
+  switchView("procurement");
+}
+
+function acceptAllRecommendations(){
+  const recs = computeRecommendations();
+  recs.forEach(r=> acceptRecommendation(r.sku.sku, r.gap));
+}
+
+// Wrap computeRecommendations to respect dismissed set within a session
+const _origCompute = computeRecommendations;
+computeRecommendations = function(){
+  return _origCompute().filter(r=>!dismissed.has(r.sku.sku));
+};
+
+// Patch procurement PO table renderer to reflect live poList
+const _origRenderProcurement = renderProcurement;
+renderProcurement = function(){
+  const html = _origRenderProcurement();
+  return html;
+};
+
+function renderPoTableBody(){
+  const body = document.getElementById("poTableBody");
+  if(!body) return;
+  if(poList.length===0){
+    body.innerHTML = `<tr><td colspan="5"><div class="empty-state">No purchase orders issued yet in this session.</div></td></tr>`;
+    return;
+  }
+  body.innerHTML = poList.map(po=>`
+    <tr>
+      <td>${po.id}</td>
+      <td>${po.sku}</td>
+      <td>${po.qty}</td>
+      <td style="font-family:'Inter',sans-serif;color:var(--text-muted);">${locName(po.location)}</td>
+      <td><span class="badge badge-info">${po.status}</span></td>
+    </tr>`).join("");
+}
+
+// hook into switchView to also populate PO table after DOM insert
+const _origSwitchView = switchView;
+switchView = function(name){
+  _origSwitchView(name);
+  if(name==="procurement"){
+    renderPoTableBody();
+    fillReasonTexts(computeRecommendations());
+  }
+};
+
+function init(){
+  document.querySelectorAll(".nav-item[data-view]").forEach(el=>{
+    el.addEventListener("click", ()=> switchView(el.dataset.view));
+  });
+  document.getElementById("clearLog").addEventListener("click", ()=>{
+    document.getElementById("log").innerHTML = "";
+  });
+  switchView("dashboard");
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  addLog("BOOT", "green", "Warden online. Connected to 4 sites, 10 SKUs, 6 tracked assets.");
+  setTimeout(()=> addLog("SWEEP", "amber", "Running initial forecast sweep…"), 800);
+  setTimeout(()=>{
+    const recs = computeRecommendations();
+    addLog("SWEEP", "green", `${recs.length} replenishment recommendations ready for review.`);
+  }, 1600);
+
+  setInterval(ambientTick, 4500);
+}
+
+window.addEventListener("DOMContentLoaded", init);
+
+</script>
+</body>
+</html>
